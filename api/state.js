@@ -9,9 +9,31 @@ const DEFAULT_FILE_PATH = "js/mapa-visual-switch-laboratorios.json";
 const REDIS_STATE_KEY = "switch_rack14_state_v1";
 
 function getRedisConfig() {
-  const url = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || "").trim().replace(/\/+$/, "");
-  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || "").trim();
-  return url && token ? { url, token } : null;
+  const directPairs = [
+    ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
+    ["KV_REST_API_URL", "KV_REST_API_TOKEN"]
+  ];
+  for (const [uKey, tKey] of directPairs) {
+    const u = (process.env[uKey] || "").trim().replace(/\/+$/, "");
+    const t = (process.env[tKey] || "").trim();
+    if (u && t) return { url: u, token: t, source: uKey };
+  }
+  for (const key of Object.keys(process.env)) {
+    const m = key.match(/^(.+?)_(UPSTASH_REDIS_REST|KV_REST_API)_URL$/);
+    if (m) {
+      const tokenKey = `${m[1]}_${m[2]}_TOKEN`;
+      const u = (process.env[key] || "").trim().replace(/\/+$/, "");
+      const t = (process.env[tokenKey] || "").trim();
+      if (u && t) return { url: u, token: t, source: key };
+    }
+  }
+  return null;
+}
+
+function getSafeStorageEnvHint() {
+  return Object.keys(process.env).filter(k =>
+    /(REDIS|KV_|UPSTASH|BLOB|GITHUB)/i.test(k)
+  );
 }
 
 function getGithubConfig() {
@@ -163,7 +185,14 @@ module.exports = async function handler(req, res) {
 
     try {
       const data = readLocalJson();
-      return res.status(200).json({ ok: true, mode: "static", sha: null, data });
+      const hints = getSafeStorageEnvHint();
+      return res.status(200).json({
+        ok: true,
+        mode: "static",
+        sha: null,
+        data,
+        warning: hints.length ? `Vars detectadas sin REST URL/TOKEN: ${hints.join(", ")}` : ""
+      });
     } catch (err) {
       return res.status(500).json({ ok: false, error: err.message });
     }
