@@ -123,8 +123,9 @@ function startMoveDrag(endpointId, ev) {
   };
 
   const onUp = (e) => {
-    document.removeEventListener("mousemove", onMove);
-    document.removeEventListener("mouseup", onUp);
+    document.removeEventListener("pointermove", onMove);
+    document.removeEventListener("pointerup", onUp);
+    document.removeEventListener("pointercancel", onCancel);
     if (!dragMoveState) return;
 
     const { fromEp, type, fromNum } = dragMoveState;
@@ -150,8 +151,16 @@ function startMoveDrag(endpointId, ev) {
     }
   };
 
-  document.addEventListener("mousemove", onMove);
-  document.addEventListener("mouseup", onUp);
+  const onCancel = () => {
+    document.removeEventListener("pointermove", onMove);
+    document.removeEventListener("pointerup", onUp);
+    document.removeEventListener("pointercancel", onCancel);
+    cancelMoveDrag();
+  };
+
+  document.addEventListener("pointermove", onMove);
+  document.addEventListener("pointerup", onUp);
+  document.addEventListener("pointercancel", onCancel);
 }
 
 function updateMovePreview(fromEp, mouseX, mouseY) {
@@ -284,8 +293,9 @@ function startCableDrag(endpointId, ev) {
   };
 
   const onUp = (e) => {
-    document.removeEventListener("mousemove", onMove);
-    document.removeEventListener("mouseup", onUp);
+    document.removeEventListener("pointermove", onMove);
+    document.removeEventListener("pointerup", onUp);
+    document.removeEventListener("pointercancel", onCancel);
     if (!dragState) return;
     const fromEp = dragState.fromEp;
     const color = dragState.color;
@@ -317,8 +327,16 @@ function startCableDrag(endpointId, ev) {
     renderTable();
   };
 
-  document.addEventListener("mousemove", onMove);
-  document.addEventListener("mouseup", onUp);
+  const onCancel = () => {
+    document.removeEventListener("pointermove", onMove);
+    document.removeEventListener("pointerup", onUp);
+    document.removeEventListener("pointercancel", onCancel);
+    cancelDrag();
+  };
+
+  document.addEventListener("pointermove", onMove);
+  document.addEventListener("pointerup", onUp);
+  document.addEventListener("pointercancel", onCancel);
 }
 
 function updateCablePreview(mouseX, mouseY) {

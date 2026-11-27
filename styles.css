@@ -693,6 +693,117 @@ tr.row-trunk td { background: #eff6ff; }
 }
 .modal-footer { margin-top: 18px; display: flex; justify-content: flex-end; gap: 8px; }
 
+.mobile-scroll-hint {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #0369a1;
+  background: #e0f2fe;
+  border: 1px solid #7dd3fc;
+  border-radius: 9px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+}
+
+.hw-switch-chassis.cable-mode-active .hw-jack,
+.hw-switch-chassis.move-mode-active .hw-jack,
+.pp-chassis.cable-mode-active .pp-jack,
+.pp-chassis.move-mode-active .pp-jack {
+  touch-action: none;
+}
+
+@media (max-width: 768px) {
+  .app-shell { padding: 12px 10px 40px; }
+  .hero-header { padding: 16px 14px; border-radius: 14px; gap: 14px; margin-bottom: 14px; }
+  .hero-title-wrap { width: 100%; }
+  .hero-title-wrap h1 { font-size: 1.12rem; line-height: 1.3; gap: 6px; }
+  .hero-pill { font-size: 0.68rem; padding: 3px 9px; }
+  .hero-sub { font-size: 0.82rem; margin-bottom: 10px; }
+
+  .meta-row { gap: 7px; font-size: 0.78rem; }
+  .meta-chip { width: 100%; justify-content: space-between; padding: 6px 10px; }
+  .meta-input { min-width: 0 !important; flex: 1; text-align: right; font-size: 16px; }
+
+  .actions-bar {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%; gap: 7px;
+  }
+  .actions-bar .btn { justify-content: center; padding: 9px 10px; font-size: 0.78rem; }
+
+  .tabs-bar {
+    flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    gap: 6px; margin-bottom: 14px; padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+  .tabs-bar::-webkit-scrollbar { display: none; }
+  .tab-btn { flex-shrink: 0; padding: 8px 12px; font-size: 0.78rem; white-space: nowrap; }
+
+  .section-card { padding: 14px 12px; border-radius: 14px; margin-bottom: 14px; }
+  .section-header { gap: 10px; margin-bottom: 12px; }
+  .section-title { font-size: 1rem; }
+  .section-subtitle { font-size: 0.8rem; }
+
+  .zone-cards-grid { grid-template-columns: 1fr; gap: 10px; }
+  .zone-card { padding: 12px; }
+
+  .mobile-scroll-hint { display: flex; }
+
+  .mode-btn { flex: 1; justify-content: center; padding: 9px 10px; font-size: 0.78rem; }
+  .cable-mode-hint { font-size: 0.76rem; padding: 9px 12px; }
+  .cable-color-picker { max-width: 100%; overflow-x: auto; }
+
+  .rack-cabinet { padding: 10px; border-width: 2px; border-radius: 12px; -webkit-overflow-scrolling: touch; }
+  .inspector-bar { padding: 9px 12px; font-size: 0.76rem; gap: 6px; }
+
+  .svg-container { padding: 8px; -webkit-overflow-scrolling: touch; }
+  .svg-container svg { min-width: 780px; }
+
+  .lab-sequence-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .lab-step-tile { padding: 10px; gap: 5px; }
+  .lab-tile-name { font-size: 0.9rem; }
+  .lab-tile-top { font-size: 0.7rem; }
+
+  .checklist-grid { grid-template-columns: 1fr; gap: 8px; }
+  .step-card { padding: 11px; }
+
+  .table-controls { flex-direction: column; align-items: stretch; gap: 8px; }
+  .filter-pills {
+    flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px; scrollbar-width: none;
+  }
+  .filter-pills::-webkit-scrollbar { display: none; }
+  .filter-pill { flex-shrink: 0; white-space: nowrap; font-size: 0.75rem; padding: 6px 10px; }
+  .search-box { width: 100%; min-width: 0; font-size: 16px; }
+
+  .table-wrap { -webkit-overflow-scrolling: touch; }
+  table { font-size: 0.78rem; }
+  th, td { padding: 8px 9px; }
+  th:first-child, td:first-child {
+    position: sticky; left: 0; z-index: 2;
+    background: var(--surface);
+    box-shadow: 2px 0 6px rgba(15, 23, 42, 0.06);
+  }
+  th:first-child { background: var(--surface-soft); z-index: 3; }
+  tr.row-lab td:first-child { background: #f0f9ff; }
+  tr.row-trunk td:first-child { background: #eff6ff; }
+
+  .modal-backdrop { padding: 10px; align-items: flex-end; }
+  .modal-dialog {
+    padding: 16px; border-radius: 16px 16px 12px 12px;
+    max-height: 88dvh; overflow-y: auto;
+  }
+  .form-grid { grid-template-columns: 1fr; gap: 10px; }
+  .form-field input, .form-field select, .form-field textarea { font-size: 16px; padding: 9px 10px; }
+  .modal-footer .btn { flex: 1; justify-content: center; padding: 10px; }
+}
+
+@media (max-width: 380px) {
+  .lab-sequence-grid { grid-template-columns: 1fr; }
+}
+
 @media print {
   @page { size: landscape; margin: 9mm; }
   body { background: #fff; }

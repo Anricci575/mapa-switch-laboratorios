@@ -152,7 +152,7 @@ function renderPhysicalSwitch() {
       j.addEventListener("mouseenter", () => { if (!cableMode && !moveMode) highlightSwitchPort(num, true); });
       j.addEventListener("mouseleave", () => { if (!cableMode && !moveMode) highlightSwitchPort(num, false); });
       
-      j.addEventListener("mousedown", (e) => {
+      j.addEventListener("pointerdown", (e) => {
         if (moveMode) {
           e.preventDefault();
           e.stopPropagation();
@@ -247,7 +247,7 @@ function renderSinglePatchPanel(panelKey, chassisId, topRowId, botRowId) {
     j.addEventListener("mouseenter", () => { if (!cableMode && !moveMode) highlightPatchPort(panelKey, num, true); });
     j.addEventListener("mouseleave", () => { if (!cableMode && !moveMode) highlightPatchPort(panelKey, num, false); });
 
-    j.addEventListener("mousedown", (e) => {
+    j.addEventListener("pointerdown", (e) => {
       if (moveMode) {
         e.preventDefault();
         e.stopPropagation();
