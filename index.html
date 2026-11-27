@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mapa Visual de Red — Switch Administrable de Laboratorios</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="hero-header">
+      <div class="hero-title-wrap">
+        <h1>
+          Mapa Visual de Red — Switch Administrable de Laboratorios
+          <span class="hero-pill">48 Puertos + 4 SFP</span>
+        </h1>
+        <p class="hero-sub">
+          Guía visual rápida para identificar qué hay conectado en cada puerto del Switch y cómo conectar los
+          <strong>11 Laboratorios reales (P33–P44, el LAB 4440 usa 2 switchs)</strong>.
+        </p>
+        <div class="meta-row">
+          <span class="meta-chip">🗄️ Rack: <input class="meta-input" id="metaRack" value="Rack 14" style="min-width:120px;" /></span>
+          <span class="meta-chip">🖧 Equipo: <input class="meta-input" id="metaSwitch" value="SW Administrable 48P + 4 SFP" style="min-width:230px;" /></span>
+          <span class="meta-chip">🌐 IP Gestión: <input class="meta-input" id="metaIp" value="Por confirmar" /></span>
+          <span class="meta-chip">👤 Responsable: <input class="meta-input" id="metaOwner" value="@Richi_90" /></span>
+        </div>
+      </div>
+      <div class="actions-bar">
+        <button class="btn btn-ghost-light" onclick="exportConfig()" title="Guardar respaldo en archivo JSON">💾 Exportar</button>
+        <label class="btn btn-ghost-light" style="cursor:pointer;" title="Cargar respaldo JSON">
+          📂 Importar
+          <input type="file" id="importFile" accept=".json" style="display:none;" onchange="importConfig(event)" />
+        </label>
+        <button class="btn btn-danger-light" onclick="resetDefaults()">↺ Restaurar</button>
+        <button class="btn btn-accent" onclick="window.print()">🖨️ Imprimir / PDF</button>
+      </div>
+    </header>
+
+    <nav class="tabs-bar no-print">
+      <button class="tab-btn active" onclick="switchTab('all', this)">📋 Vista Completa (Todo)</button>
+      <button class="tab-btn" onclick="switchTab('graphic', this)">🗄️ 1. Vista Física del Switch</button>
+      <button class="tab-btn" onclick="switchTab('logical', this)">🔀 2. Mapa Lógico</button>
+      <button class="tab-btn" onclick="switchTab('labs', this)">🧪 3. Ruta LAB (33–44)</button>
+      <button class="tab-btn" onclick="switchTab('table', this)">📑 4. Lista de Puertos</button>
+    </nav>
+
+    <section class="section-card" data-section="summary">
+      <div class="section-header" style="margin-bottom:14px;">
+        <div>
+          <h2 class="section-title">¿Cómo está repartido el Switch de un vistazo?</h2>
+          <p class="section-subtitle">Resumen rápido por colores. Haz clic en cualquier puerto del Switch abajo para editar sus datos reales.</p>
+        </div>
+      </div>
+      <div class="zone-cards-grid" id="zoneSummaryGrid"></div>
+    </section>
+
+    <section class="section-card" data-section="graphic">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">🗄️ 1. Vista Física del Rack (Switch + Patch Panel)</h2>
+          <p class="section-subtitle">
+            <strong>Organizador 1U</strong> → <strong>Switch 48P + 4 SFP</strong> → <strong>Patch Panel LANPRO 48P (debajo)</strong>.
+            Usa <strong>Modo Cable 🔌</strong> para conectar puntos entre Switch y Patch Panel, o <strong>Modo Mover ✋</strong> para intercambiar puertos.
+          </p>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="mode-btn move-btn no-print" id="moveModeBtn" onclick="toggleMoveMode()">
+            <span class="mode-led"></span>
+            <span id="moveModeLabel">✋ Modo Mover: OFF</span>
+          </button>
+          <button class="mode-btn no-print" id="cableModeBtn" onclick="toggleCableMode()">
+            <span class="mode-led"></span>
+            <span id="cableModeLabel">🔌 Modo Cable: OFF</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="cable-mode-hint" id="moveModeHint" style="display:none; background: linear-gradient(135deg, #d97706 0%, #b45309 100%);">
+        <span>✋</span>
+        <span><strong>Modo Mover activo:</strong> Arrastra un puerto sobre otro del mismo equipo (Switch↔Switch o Patch Panel↔Patch Panel) para <strong>intercambiar toda su información y cables</strong>.</span>
+      </div>
+
+      <div class="cable-mode-hint" id="cableModeHint" style="display:none; flex-wrap:wrap;">
+        <span>🔌</span>
+        <span>
+          <strong>Modo Cable activo:</strong> Arrastra entre <strong>Switch</strong>, <strong>Patch Panel 1 (24P7)</strong> y <strong>Patch Panel 2 (24P6)</strong>.
+          Cada cable toma un color distinto automáticamente. Clic sobre un cable para eliminarlo. <kbd>ESC</kbd> cancelar.
+        </span>
+        <div class="cable-color-picker" id="cableColorPicker" title="Color del próximo cable"></div>
+        <button class="btn" style="margin-left:auto; background:rgba(255,255,255,0.15); border-color:rgba(255,255,255,0.3); color:#fff; padding:5px 10px; font-size:0.75rem;" onclick="clearAllCables()">🗑️ Borrar todos</button>
+      </div>
+
+      <div class="rack-cabinet">
+        <div class="rack-inner" id="rackInner">
+          <svg class="cable-overlay" id="cableOverlay" xmlns="http://www.w3.org/2000/svg">
+            <g id="cableGroup"></g>
+            <g id="previewGroup"></g>
+          </svg>
+
+          <div class="rack-unit">
+            <div class="rack-unit-header">
+              <div>
+                <span class="rack-u-pill">1U ARRIBA</span>
+                <span class="rack-unit-title">Organizador Horizontal de Cables</span>
+              </div>
+              <span class="rack-unit-tip">🔵 Por las guías derechas suben los 4 cables azules <strong>TRnK-E5</strong> desde los puertos 45–48</span>
+            </div>
+            <div class="organizer-wrap">
+              <div class="cable-organizer-bar" id="cableOrganizerBar"></div>
+            </div>
+          </div>
+
+          <div class="rack-unit">
+            <div class="rack-unit-header">
+              <div>
+                <span class="rack-u-pill">2U SWITCH</span>
+                <span class="rack-unit-title">Switch Administrable (48 Puertos RJ45 + 4 Fibra SFP)</span>
+              </div>
+              <span class="rack-unit-tip">👆 Hover para inspector • Clic para editar • Arrastra en Modo Cable hacia el Patch Panel</span>
+            </div>
+
+            <div class="sw-legend-banner">
+              <div class="legend-chip chip-amber"><span class="chip-dot"></span> P1–P3: Activos 100M</div>
+              <div class="legend-chip chip-gray"><span class="chip-dot"></span> P4–P32: Libres (29)</div>
+              <div class="legend-chip chip-sky"><span class="chip-dot"></span> P33–P44: 11 Labs (P34 ★)</div>
+              <div class="legend-chip chip-purple"><span class="chip-dot"></span> P38 + P44: LAB 4440 (2 SW)</div>
+              <div class="legend-chip chip-blue"><span class="chip-dot"></span> P45–P48: TRnK-E5 (1G)</div>
+              <div class="legend-chip chip-slate"><span class="chip-dot"></span> P49–P52: 4 SFP</div>
+            </div>
+
+            <div class="hw-switch-chassis" id="hwChassis">
+              <div class="hw-blocks-row" id="hwSwitchRow"></div>
+            </div>
+          </div>
+
+          <div class="rack-unit">
+            <div class="rack-unit-header">
+              <div>
+                <span class="rack-u-pill pp-pill">3U PATCH PANEL 1</span>
+                <span class="rack-unit-title">Patch Panel 1 LANPRO Cat5e — 48 Puertos (24P7-01 a 24P7-48)</span>
+              </div>
+              <span class="rack-unit-tip">📸 Datos de las fotos • Clic para editar punto • Modo Cable para conectar</span>
+            </div>
+
+            <div class="sw-legend-banner">
+              <div class="legend-chip chip-blue"><span class="chip-dot"></span> Cable azul conectado (foto)</div>
+              <div class="legend-chip chip-slate"><span class="chip-dot"></span> Cable gris conectado (foto)</div>
+              <div class="legend-chip chip-sky"><span class="chip-dot"></span> Punto de LAB (4433–4450)</div>
+              <div class="legend-chip chip-amber"><span class="chip-dot"></span> Etiqueta manual en cinta</div>
+              <div class="legend-chip chip-gray"><span class="chip-dot"></span> Puerto libre en foto</div>
+            </div>
+
+            <div class="pp-chassis" id="ppChassis">
+              <div class="pp-brand-row">
+                <span class="pp-brand-logo">LANPRO · PP1</span>
+                <span class="pp-brand-sub">Fila Superior: Puertos 1–24 (24P7-01 a 24P7-24) · Fila Inferior: Puertos 25–48 (24P7-25 a 24P7-48)</span>
+                <span class="pp-brand-cat">C5e · 24P7</span>
+              </div>
+              <div class="pp-row" id="ppTopRow"></div>
+              <div class="pp-row-divider"></div>
+              <div class="pp-row" id="ppBotRow"></div>
+            </div>
+          </div>
+
+          <div class="rack-unit">
+            <div class="rack-unit-header">
+              <div>
+                <span class="rack-u-pill pp-pill-2">4U PATCH PANEL 2</span>
+                <span class="rack-unit-title">Patch Panel 2 LANPRO Cat5e — 48 Puertos (24P6-01 a 24P6-48)</span>
+              </div>
+              <span class="rack-unit-tip">📸 Datos de las fotos • Incluye LAB 4450 (#44) y puntos 4420–4459 • Arrastra en Modo Cable</span>
+            </div>
+
+            <div class="pp-chassis" id="pp2Chassis">
+              <div class="pp-brand-row">
+                <span class="pp-brand-logo">LANPRO · PP2</span>
+                <span class="pp-brand-sub">Fila Superior: Puertos 1–24 (24P6-01 a 24P6-24) · Fila Inferior: Puertos 25–48 (24P6-25 a 24P6-48)</span>
+                <span class="pp-brand-cat">C5e · 24P6</span>
+              </div>
+              <div class="pp-row" id="pp2TopRow"></div>
+              <div class="pp-row-divider"></div>
+              <div class="pp-row" id="pp2BotRow"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="inspector-bar" id="inspectorBar">
+        <span>🔎 <strong>Inspector rápido:</strong> Pasa el cursor sobre cualquier puerto del Switch o del Patch Panel para ver su información completa aquí.</span>
+        <span style="color:#7dd3fc;">Tus cambios se guardan automáticamente</span>
+      </div>
+    </section>
+
+    <section class="section-card" data-section="logical">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">🔀 2. Mapa Lógico — ¿Cómo fluye la red en este Switch?</h2>
+          <p class="section-subtitle">
+            Vista simplificada de las conexiones: desde el Router/Core arriba hasta los equipos actuales y los
+            <strong>11 Laboratorios reales (P33–P44)</strong> — salones
+            <strong>4433, 4434, 4435, 4438, 4439, 4440 (2 switchs: P38 + P44), 4441, 4445, 4446, 4447 y 4450</strong>.
+          </p>
+        </div>
+      </div>
+      <div class="svg-container" id="logicalSvgContainer"></div>
+    </section>
+
+    <section class="section-card" data-section="labs">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">🧪 3. Ruta Paso a Paso para Conectar los 11 Laboratorios (P33–P44 · 12 puertos)</h2>
+          <p class="section-subtitle">
+            Solo van conectados los laboratorios <strong>4433, 4434, 4435, 4438, 4439, 4440, 4441, 4445, 4446, 4447 y 4450</strong>
+            en P33–P44. El <strong>LAB 4440 usa 2 switchs</strong> (P38 + P44). Empieza probando el <strong>Puerto 34 (LAB 4434)</strong>.
+          </p>
+        </div>
+      </div>
+      <div class="lab-sequence-grid" id="labSequenceGrid"></div>
+      <div class="checklist-grid">
+        <div class="step-card"><div class="step-num">1</div><div>
+          <strong>Identifica el cable del LAB 4434</strong>
+          <div style="font-size:0.81rem; color:var(--text-muted); margin-top:3px;">Ubica en el rack el cable del salón <strong>LAB 4434</strong> y rotúlalo antes de conectarlo.</div>
+        </div></div>
+        <div class="step-card"><div class="step-num">2</div><div>
+          <strong>Conecta primero en el Puerto 34 (▼)</strong>
+          <div style="font-size:0.81rem; color:var(--text-muted); margin-top:3px;">Conecta el cable del <strong>LAB 4434</strong> en el <strong>Puerto 34 (▼ abajo)</strong>.</div>
+        </div></div>
+        <div class="step-card"><div class="step-num">3</div><div>
+          <strong>Prueba en una PC del LAB 4434</strong>
+          <div style="font-size:0.81rem; color:var(--text-muted); margin-top:3px;">Verifica LED del puerto 34, IP por DHCP y navegación a Internet.</div>
+        </div></div>
+        <div class="step-card"><div class="step-num">4</div><div>
+          <strong>Conecta los demás laboratorios en orden</strong>
+          <div style="font-size:0.81rem; color:var(--text-muted); margin-top:3px;">
+            <strong>P33 (4433) → P35 (4435) → P36 (4438) → P37 (4439) → P38 (4440 SW1) → P39 (4441) → P40 (4445) → P41 (4446) → P42 (4447) → P43 (4450) → P44 (4440 SW2)</strong>.
+          </div>
+        </div></div>
+      </div>
+    </section>
+
+    <section class="section-card" data-section="table">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">📑 4. Lista Detallada de Puertos (Switch y Patch Panel)</h2>
+          <p class="section-subtitle">Filtra por equipo o busca cualquier laboratorio, punto o etiqueta (ej. <code>4440</code>, <code>24P7-36</code>, <code>TRnK</code>, <code>4434</code>).</p>
+        </div>
+        <div class="filter-pills no-print">
+          <button class="filter-pill active" id="viewSwitchBtn" onclick="setTableView('switch', this)">🖧 Switch (52)</button>
+          <button class="filter-pill" id="viewPatchBtn" onclick="setTableView('patch', this)">🔌 Patch Panel 1 · 24P7 (48)</button>
+          <button class="filter-pill" id="viewPatch2Btn" onclick="setTableView('patch2', this)">🔌 Patch Panel 2 · 24P6 (48)</button>
+        </div>
+      </div>
+      <div class="table-controls">
+        <div class="filter-pills" id="switchFilterPills">
+          <button class="filter-pill active" id="pillAll" onclick="setFilter('all', this)">Todos los puertos (52)</button>
+          <button class="filter-pill" id="pillActive" onclick="setFilter('active', this)">Solo Activos (7)</button>
+          <button class="filter-pill" id="pillLab" onclick="setFilter('lab', this)">Laboratorios (33–44)</button>
+          <button class="filter-pill" id="pillFree" onclick="setFilter('free', this)">Libres / SFP (33)</button>
+        </div>
+        <div class="filter-pills" id="patchFilterPills" style="display:none;">
+          <button class="filter-pill active" id="ppPillAll" onclick="setFilter('all', this)">Todos (48)</button>
+          <button class="filter-pill" id="ppPillConnected" onclick="setFilter('connected', this)">Conectados en foto</button>
+          <button class="filter-pill" id="ppPillLab" onclick="setFilter('lab', this)">Puntos LAB</button>
+          <button class="filter-pill" id="ppPillFree" onclick="setFilter('free', this)">Libres</button>
+        </div>
+        <input type="text" class="search-box" id="searchInput" placeholder="🔎 Buscar puerto, LAB, 24P7, TRnK..." oninput="renderTable()" />
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead id="portsTableHead">
+            <tr>
+              <th>Puerto SW</th><th>Ubicación Física</th><th>Cable / Etiqueta</th>
+              <th>Nombre / Etiqueta</th><th>Qué hay conectado</th><th>Estado</th>
+              <th>Red / VLAN</th><th>Notas</th><th>Verif.</th><th class="no-print">Editar</th>
+            </tr>
+          </thead>
+          <tbody id="portsTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="editSwModal">
+    <div class="modal-dialog">
+      <h3 class="modal-title">
+        <span id="swModalHeading">Editar Puerto SW</span>
+        <button class="btn" onclick="closeModals()" style="padding:4px 10px;">✕</button>
+      </h3>
+      <form onsubmit="saveSwEdit(event)">
+        <input type="hidden" id="editSwNum" />
+        <div class="form-grid">
+          <div class="form-field"><label>Cable / Ubicación en Rack</label><input type="text" id="editSwRackPoint" required /></div>
+          <div class="form-field"><label>Nombre corto / Etiqueta</label><input type="text" id="editSwLabel" required /></div>
+          <div class="form-field full"><label>¿Qué equipo o salón conecta?</label><input type="text" id="editSwDevice" required /></div>
+          <div class="form-field"><label>Tipo de conexión</label>
+            <select id="editSwCategory">
+              <option value="lab">Laboratorio (LAB 33–44)</option>
+              <option value="uplink">Uplink / Troncal (TRnK)</option>
+              <option value="ap">Access Point / Wi-Fi</option>
+              <option value="camera">Cámara IP</option>
+              <option value="clients">Switch / Clientes</option>
+              <option value="free">Libre / Disponible</option>
+              <option value="sfp">Puerto Fibra SFP</option>
+            </select>
+          </div>
+          <div class="form-field"><label>Estado actual</label>
+            <select id="editSwStatus">
+              <option value="1g">Activo · Alta velocidad (1 Gbps)</option>
+              <option value="100m">Activo · Estándar (100 Mbps)</option>
+              <option value="lab">Configurado LAB · Por conectar</option>
+              <option value="free">Libre / Sin conexión</option>
+              <option value="sfp">SFP Libre</option>
+            </select>
+          </div>
+          <div class="form-field"><label>Red / VLAN</label><input type="text" id="editSwVlan" /></div>
+          <div class="form-field"><label>Etiqueta corta / Cable (opcional)</label><input type="text" id="editSwBadge" /></div>
+          <div class="form-field full"><label>Notas</label><textarea id="editSwNotes" rows="2"></textarea></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" onclick="closeModals()">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Cambios</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="editPpModal">
+    <div class="modal-dialog">
+      <h3 class="modal-title">
+        <span id="ppModalHeading">Editar Puerto Patch Panel</span>
+        <button class="btn" onclick="closeModals()" style="padding:4px 10px;">✕</button>
+      </h3>
+      <form onsubmit="savePpEdit(event)">
+        <input type="hidden" id="editPpPanel" value="pp" />
+        <input type="hidden" id="editPpNum" />
+        <div class="form-grid">
+          <div class="form-field"><label>Etiqueta impresa (Salón / Punto)</label><input type="text" id="editPpLabel" placeholder="ej. 4434#1" /></div>
+          <div class="form-field"><label>ID Patch Panel</label><input type="text" id="editPpPatchId" required placeholder="ej. 24P7-36" /></div>
+          <div class="form-field"><label>Estado físico en panel</label>
+            <select id="editPpStatus">
+              <option value="connected">Conectado (con cable)</option>
+              <option value="free">Libre (sin cable)</option>
+            </select>
+          </div>
+          <div class="form-field"><label>Color del cable</label>
+            <select id="editPpCableColor">
+              <option value="">Ninguno / Libre</option>
+              <option value="blue">Azul</option>
+              <option value="gray">Gris</option>
+              <option value="yellow">Amarillo</option>
+              <option value="green">Verde</option>
+            </select>
+          </div>
+          <div class="form-field"><label>Cinta / Etiqueta manual en cable</label><input type="text" id="editPpTapeTag" placeholder="ej. 4440, 4439" /></div>
+          <div class="form-field" style="justify-content:center;">
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:16px;">
+              <input type="checkbox" id="editPpIsLab" style="width:16px; height:16px;" />
+              Pertenece a zona LAB (4433–4450)
+            </label>
+          </div>
+          <div class="form-field full"><label>Notas</label><textarea id="editPpNotes" rows="2"></textarea></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" onclick="closeModals()">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Cambios</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/cables.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/modal.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
