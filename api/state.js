@@ -6,6 +6,13 @@ const path = require("path");
 const DEFAULT_REPO = "Anricci575/mapa-switch-laboratorios";
 const DEFAULT_BRANCH = "main";
 const DEFAULT_FILE_PATH = "js/mapa-visual-switch-laboratorios.json";
+const REDIS_STATE_KEY = "switch_rack14_state_v1";
+
+function getRedisConfig() {
+  const url = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || "").trim().replace(/\/+$/, "");
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || "").trim();
+  return url && token ? { url, token } : null;
+}
 
 function getGithubConfig() {
   return {
@@ -29,6 +36,23 @@ async function readRequestBody(req) {
   for await (const chunk of req) chunks.push(chunk);
   const raw = Buffer.concat(chunks).toString("utf8").trim();
   return raw ? JSON.parse(raw) : null;
+}
+
+async function redisCommand(redis, commandArray) {
+  const resp = await fetch(redis.url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${redis.token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(commandArray),
+    cache: "no-store"
+  });
+  if (!resp.ok) {
+    const txt = await resp.text();
+    throw new Error(`Redis (${resp.status}): ${txt.slice(0, 180)}`);
+  }
+  return resp.json();
 }
 
 async function fetchFromGithub(cfg) {
@@ -100,22 +124,43 @@ module.exports = async function handler(req, res) {
   res.setHeader("Expires", "0");
   res.setHeader("Content-Type", "application/json; charset=utf-8");
 
-  const cfg = getGithubConfig();
+  const redis = getRedisConfig();
+  const gh = getGithubConfig();
 
   if (req.method === "GET") {
-    if (cfg.token) {
+    if (redis) {
       try {
-        const { data, sha } = await fetchFromGithub(cfg);
-        return res.status(200).json({ ok: true, mode: "github", sha, data });
+        const resGet = await redisCommand(redis, ["GET", REDIS_STATE_KEY]);
+        if (resGet && typeof resGet.result === "string" && resGet.result.trim()) {
+          return res.status(200).json({ ok: true, mode: "live", backend: "redis", sha: null, data: JSON.parse(resGet.result) });
+        }
+        const seed = readLocalJson();
+        await redisCommand(redis, ["SET", REDIS_STATE_KEY, JSON.stringify(seed)]);
+        return res.status(200).json({ ok: true, mode: "live", backend: "redis", sha: null, data: seed });
       } catch (err) {
         try {
           const data = readLocalJson();
           return res.status(200).json({ ok: true, mode: "static", sha: null, data, warning: err.message });
-        } catch (fallbackErr) {
+        } catch {
           return res.status(500).json({ ok: false, error: err.message });
         }
       }
     }
+
+    if (gh.token) {
+      try {
+        const { data, sha } = await fetchFromGithub(gh);
+        return res.status(200).json({ ok: true, mode: "live", backend: "github", sha, data });
+      } catch (err) {
+        try {
+          const data = readLocalJson();
+          return res.status(200).json({ ok: true, mode: "static", sha: null, data, warning: err.message });
+        } catch {
+          return res.status(500).json({ ok: false, error: err.message });
+        }
+      }
+    }
+
     try {
       const data = readLocalJson();
       return res.status(200).json({ ok: true, mode: "static", sha: null, data });
@@ -134,16 +179,21 @@ module.exports = async function handler(req, res) {
         return res.status(400).json({ ok: false, error: "Formato de estado inválido." });
       }
 
-      if (!cfg.token) {
-        return res.status(200).json({
-          ok: false,
-          mode: "static",
-          message: "Falta configurar GITHUB_TOKEN en Vercel para guardar en tiempo real."
-        });
+      if (redis) {
+        await redisCommand(redis, ["SET", REDIS_STATE_KEY, JSON.stringify(data)]);
+        return res.status(200).json({ ok: true, mode: "live", backend: "redis", sha: null });
       }
 
-      const newSha = await saveToGithub(cfg, data, shaHint);
-      return res.status(200).json({ ok: true, mode: "github", sha: newSha });
+      if (gh.token) {
+        const newSha = await saveToGithub(gh, data, shaHint);
+        return res.status(200).json({ ok: true, mode: "live", backend: "github", sha: newSha });
+      }
+
+      return res.status(200).json({
+        ok: false,
+        mode: "static",
+        message: "Conecta Upstash Redis en Vercel → Storage (o agrega GITHUB_TOKEN) para sincronizar en todos los dispositivos."
+      });
     } catch (err) {
       return res.status(500).json({ ok: false, error: err.message });
     }

@@ -95,7 +95,7 @@ function saveState(skipRemote = false) {
 
   if (!skipRemote) {
     hasLocalEdits = true;
-    if (remoteSyncMode === "github") {
+    if (remoteSyncMode === "live" || remoteSyncMode === "github") {
       scheduleRemoteSave();
     }
   }
@@ -193,7 +193,7 @@ async function loadRemoteState({ silent = false } = {}) {
 
   const incomingSnapshot = JSON.stringify(normalized);
 
-  if (remoteSyncMode === "github") {
+  if (remoteSyncMode === "live" || remoteSyncMode === "github") {
     if (incomingSnapshot !== lastSyncedSnapshot) {
       state = normalized;
       lastSyncedSnapshot = incomingSnapshot;
@@ -205,7 +205,7 @@ async function loadRemoteState({ silent = false } = {}) {
     return;
   }
 
-  // En modo estático (sin GITHUB_TOKEN en Vercel), NO sobrescribir cambios locales ya hechos
+  // En modo estático (sin Storage/token en Vercel), NO sobrescribir cambios locales ya hechos
   const prevSeed = localStorage.getItem(STATIC_SEED_HASH_KEY) || "";
   if (!hasLocalEdits || (incomingSnapshot !== prevSeed && !silent)) {
     state = normalized;
@@ -216,8 +216,8 @@ async function loadRemoteState({ silent = false } = {}) {
     renderAll();
   }
   const warnMsg = result.warning
-    ? `🟠 Token GitHub con error: ${result.warning}`
-    : "🟡 Solo local: configura GITHUB_TOKEN en Vercel para sincronizar entre dispositivos";
+    ? `🟠 Error de sincronización: ${result.warning}`
+    : "🟡 Solo local: conecta Upstash Redis en Vercel → Storage para sincronizar todos los dispositivos";
   updateSyncStatusBadge(warnMsg, "#fde047");
 }
 
@@ -229,7 +229,7 @@ function startLiveSyncPolling() {
   }, 3000);
 
   window.addEventListener("pagehide", () => {
-    if (saveRemoteTimer && remoteSyncMode === "github") {
+    if (saveRemoteTimer && (remoteSyncMode === "live" || remoteSyncMode === "github")) {
       clearTimeout(saveRemoteTimer);
       saveRemoteTimer = null;
       pushRemoteState(true);
