@@ -1,5 +1,7 @@
 "use strict";
 
+const STATIC_SEED_HASH_KEY = `${STORAGE_KEY}_static_seed`;
+
 let state = loadState();
 let currentFilter = "all";
 let currentTableView = "switch"; // "switch" | "patch" | "patch2"
@@ -9,6 +11,8 @@ let remoteFileSha = null;
 let lastSyncedSnapshot = "";
 let saveRemoteTimer = null;
 let isSavingRemote = false;
+let hasQueuedRemoteSave = false;
+let hasLocalEdits = Boolean(localStorage.getItem(STORAGE_KEY));
 
 function normalizeCables(cables) {
   if (!Array.isArray(cables)) return [];
@@ -89,42 +93,55 @@ function saveState(skipRemote = false) {
   try { localStorage.setItem(STORAGE_KEY, serialized); }
   catch (e) { console.warn("No se pudo guardar en localStorage:", e); }
 
-  if (!skipRemote && remoteSyncMode === "github") {
-    scheduleRemoteSave();
+  if (!skipRemote) {
+    hasLocalEdits = true;
+    if (remoteSyncMode === "github") {
+      scheduleRemoteSave();
+    }
   }
 }
 
 function scheduleRemoteSave() {
   if (saveRemoteTimer) clearTimeout(saveRemoteTimer);
-  updateSyncStatusBadge("🟡 Guardando cambios en vivo...", "#fde047");
+  updateSyncStatusBadge("🟡 Guardando en JSON compartido...", "#fde047");
   saveRemoteTimer = setTimeout(() => {
     saveRemoteTimer = null;
     pushRemoteState();
-  }, 600);
+  }, 250);
 }
 
-async function pushRemoteState() {
-  if (isSavingRemote) return;
+async function pushRemoteState(useKeepalive = false) {
+  if (isSavingRemote) {
+    hasQueuedRemoteSave = true;
+    return;
+  }
   isSavingRemote = true;
+  hasQueuedRemoteSave = false;
+  const snapshotToSave = JSON.stringify(state);
   try {
     const resp = await fetch("/api/state", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ data: state, sha: remoteFileSha })
+      body: JSON.stringify({ data: state, sha: remoteFileSha }),
+      keepalive: useKeepalive
     });
     const res = await resp.json();
     if (resp.ok && res.ok) {
       if (res.sha) remoteFileSha = res.sha;
-      lastSyncedSnapshot = JSON.stringify(state);
-      updateSyncStatusBadge("🟢 Sincronizado en vivo con GitHub", "#4ade80");
+      lastSyncedSnapshot = snapshotToSave;
+      updateSyncStatusBadge("🟢 Guardado en vivo (todos los dispositivos)", "#4ade80");
     } else {
-      updateSyncStatusBadge("🔵 Guardado local (falta GITHUB_TOKEN en Vercel)", "#7dd3fc");
+      updateSyncStatusBadge(`🟠 ${res.error || res.message || "Falta GITHUB_TOKEN en Vercel"}`, "#fb923c");
     }
   } catch (e) {
     console.warn("No se pudo sincronizar con /api/state:", e);
-    updateSyncStatusBadge("🟠 Error de red al sincronizar (guardado local)", "#fb923c");
+    updateSyncStatusBadge("🟠 Error de red al guardar en vivo (respaldado local)", "#fb923c");
   } finally {
     isSavingRemote = false;
+    if (hasQueuedRemoteSave) {
+      hasQueuedRemoteSave = false;
+      pushRemoteState();
+    }
   }
 }
 
@@ -134,7 +151,12 @@ async function fetchSharedJsonState() {
     if (resp.ok) {
       const payload = await resp.json();
       if (payload && payload.data) {
-        return { data: payload.data, sha: payload.sha || null, mode: payload.mode || "static" };
+        return {
+          data: payload.data,
+          sha: payload.sha || null,
+          mode: payload.mode || "static",
+          warning: payload.warning || ""
+        };
       }
     }
   } catch { /* fallback to static file */ }
@@ -143,7 +165,7 @@ async function fetchSharedJsonState() {
     const resp = await fetch(`./js/mapa-visual-switch-laboratorios.json?t=${Date.now()}`, { cache: "no-store" });
     if (resp.ok) {
       const data = await resp.json();
-      return { data, sha: null, mode: "static" };
+      return { data, sha: null, mode: "static", warning: "" };
     }
   } catch { /* file:// or offline */ }
 
@@ -151,7 +173,7 @@ async function fetchSharedJsonState() {
 }
 
 async function loadRemoteState({ silent = false } = {}) {
-  if (isSavingRemote || saveRemoteTimer) return;
+  if (isSavingRemote || saveRemoteTimer || hasQueuedRemoteSave) return;
   const activeModal = document.querySelector(".modal-backdrop.open");
   const isDragging = typeof dragState !== "undefined" && (dragState || dragMoveState);
   const focusedMeta = ["metaRack", "metaSwitch", "metaIp", "metaOwner"].includes(document.activeElement?.id);
@@ -170,19 +192,33 @@ async function loadRemoteState({ silent = false } = {}) {
   if (!normalized) return;
 
   const incomingSnapshot = JSON.stringify(normalized);
-  if (incomingSnapshot !== lastSyncedSnapshot) {
+
+  if (remoteSyncMode === "github") {
+    if (incomingSnapshot !== lastSyncedSnapshot) {
+      state = normalized;
+      lastSyncedSnapshot = incomingSnapshot;
+      saveState(true);
+      syncMetaInputs();
+      renderAll();
+    }
+    updateSyncStatusBadge("🟢 Sincronizado en vivo (todos los dispositivos)", "#4ade80");
+    return;
+  }
+
+  // En modo estático (sin GITHUB_TOKEN en Vercel), NO sobrescribir cambios locales ya hechos
+  const prevSeed = localStorage.getItem(STATIC_SEED_HASH_KEY) || "";
+  if (!hasLocalEdits || (incomingSnapshot !== prevSeed && !silent)) {
     state = normalized;
     lastSyncedSnapshot = incomingSnapshot;
+    try { localStorage.setItem(STATIC_SEED_HASH_KEY, incomingSnapshot); } catch {}
     saveState(true);
     syncMetaInputs();
     renderAll();
   }
-
-  if (remoteSyncMode === "github") {
-    updateSyncStatusBadge("🟢 Sincronizado en vivo con GitHub", "#4ade80");
-  } else {
-    updateSyncStatusBadge("🔵 JSON cargado (configura GITHUB_TOKEN para escritura en vivo)", "#7dd3fc");
-  }
+  const warnMsg = result.warning
+    ? `🟠 Token GitHub con error: ${result.warning}`
+    : "🟡 Solo local: configura GITHUB_TOKEN en Vercel para sincronizar entre dispositivos";
+  updateSyncStatusBadge(warnMsg, "#fde047");
 }
 
 function startLiveSyncPolling() {
@@ -190,7 +226,15 @@ function startLiveSyncPolling() {
     if (document.visibilityState === "visible") {
       loadRemoteState({ silent: true });
     }
-  }, 5000);
+  }, 3000);
+
+  window.addEventListener("pagehide", () => {
+    if (saveRemoteTimer && remoteSyncMode === "github") {
+      clearTimeout(saveRemoteTimer);
+      saveRemoteTimer = null;
+      pushRemoteState(true);
+    }
+  });
 }
 
 function syncMetaInputs() {
