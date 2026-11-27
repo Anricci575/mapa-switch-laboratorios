@@ -83,7 +83,9 @@ function resetDefaults() {
   document.getElementById(id).addEventListener("input", saveState);
 });
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   syncMetaInputs();
   renderAll();
+  await loadRemoteState({ silent: false });
+  startLiveSyncPolling();
 });

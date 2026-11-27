@@ -2,7 +2,13 @@
 
 let state = loadState();
 let currentFilter = "all";
-let currentTableView = "switch"; // "switch" | "patch"
+let currentTableView = "switch"; // "switch" | "patch" | "patch2"
+
+let remoteSyncMode = "local"; // "github" | "static" | "local"
+let remoteFileSha = null;
+let lastSyncedSnapshot = "";
+let saveRemoteTimer = null;
+let isSavingRemote = false;
 
 function normalizeCables(cables) {
   if (!Array.isArray(cables)) return [];
@@ -11,6 +17,35 @@ function normalizeCables(cables) {
     to: typeof c.to === "number" ? `sw:${c.to}` : String(c.to || ""),
     color: c.color || CABLE_PALETTE[idx % CABLE_PALETTE.length]
   })).filter(c => c.from && c.to);
+}
+
+function normalizeStateData(parsed) {
+  if (!parsed || !Array.isArray(parsed.ports) || parsed.ports.length !== 52) return null;
+  const normalized = {
+    meta: {
+      rack: parsed.meta?.rack || "Rack 14",
+      switchName: parsed.meta?.switchName || "SW Administrable 48P + 4 SFP",
+      ip: parsed.meta?.ip || "Por confirmar",
+      owner: parsed.meta?.owner || "@Richi_90"
+    },
+    ports: parsed.ports,
+    patchPanel: (Array.isArray(parsed.patchPanel) && parsed.patchPanel.length === 48)
+      ? parsed.patchPanel
+      : buildDefaultPatchPanel(),
+    patchPanel2: (Array.isArray(parsed.patchPanel2) && parsed.patchPanel2.length === 48)
+      ? parsed.patchPanel2
+      : buildDefaultPatchPanel2(),
+    cables: normalizeCables(parsed.cables)
+  };
+  return normalized;
+}
+
+function updateSyncStatusBadge(text, color = "#7dd3fc") {
+  const el = document.getElementById("syncStatusText");
+  if (el) {
+    el.textContent = text;
+    el.style.color = color;
+  }
 }
 
 function loadState() {
@@ -23,17 +58,8 @@ function loadState() {
       }
     }
     if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.ports) && parsed.ports.length === 52) {
-        parsed.cables = normalizeCables(parsed.cables);
-        if (!Array.isArray(parsed.patchPanel) || parsed.patchPanel.length !== 48) {
-          parsed.patchPanel = buildDefaultPatchPanel();
-        }
-        if (!Array.isArray(parsed.patchPanel2) || parsed.patchPanel2.length !== 48) {
-          parsed.patchPanel2 = buildDefaultPatchPanel2();
-        }
-        return parsed;
-      }
+      const normalized = normalizeStateData(JSON.parse(raw));
+      if (normalized) return normalized;
     }
   } catch (e) { console.warn("No se pudo leer localStorage:", e); }
   return {
@@ -46,15 +72,125 @@ function loadState() {
   };
 }
 
-function saveState() {
-  state.meta = {
-    rack: document.getElementById("metaRack").value,
-    switchName: document.getElementById("metaSwitch").value,
-    ip: document.getElementById("metaIp").value,
-    owner: document.getElementById("metaOwner").value
-  };
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+function saveState(skipRemote = false) {
+  const rackEl = document.getElementById("metaRack");
+  const swEl = document.getElementById("metaSwitch");
+  const ipEl = document.getElementById("metaIp");
+  const ownerEl = document.getElementById("metaOwner");
+  if (rackEl && swEl && ipEl && ownerEl) {
+    state.meta = {
+      rack: rackEl.value,
+      switchName: swEl.value,
+      ip: ipEl.value,
+      owner: ownerEl.value
+    };
+  }
+  const serialized = JSON.stringify(state);
+  try { localStorage.setItem(STORAGE_KEY, serialized); }
   catch (e) { console.warn("No se pudo guardar en localStorage:", e); }
+
+  if (!skipRemote && remoteSyncMode === "github") {
+    scheduleRemoteSave();
+  }
+}
+
+function scheduleRemoteSave() {
+  if (saveRemoteTimer) clearTimeout(saveRemoteTimer);
+  updateSyncStatusBadge("🟡 Guardando cambios en vivo...", "#fde047");
+  saveRemoteTimer = setTimeout(() => {
+    saveRemoteTimer = null;
+    pushRemoteState();
+  }, 600);
+}
+
+async function pushRemoteState() {
+  if (isSavingRemote) return;
+  isSavingRemote = true;
+  try {
+    const resp = await fetch("/api/state", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ data: state, sha: remoteFileSha })
+    });
+    const res = await resp.json();
+    if (resp.ok && res.ok) {
+      if (res.sha) remoteFileSha = res.sha;
+      lastSyncedSnapshot = JSON.stringify(state);
+      updateSyncStatusBadge("🟢 Sincronizado en vivo con GitHub", "#4ade80");
+    } else {
+      updateSyncStatusBadge("🔵 Guardado local (falta GITHUB_TOKEN en Vercel)", "#7dd3fc");
+    }
+  } catch (e) {
+    console.warn("No se pudo sincronizar con /api/state:", e);
+    updateSyncStatusBadge("🟠 Error de red al sincronizar (guardado local)", "#fb923c");
+  } finally {
+    isSavingRemote = false;
+  }
+}
+
+async function fetchSharedJsonState() {
+  try {
+    const resp = await fetch(`/api/state?t=${Date.now()}`, { cache: "no-store" });
+    if (resp.ok) {
+      const payload = await resp.json();
+      if (payload && payload.data) {
+        return { data: payload.data, sha: payload.sha || null, mode: payload.mode || "static" };
+      }
+    }
+  } catch { /* fallback to static file */ }
+
+  try {
+    const resp = await fetch(`./js/mapa-visual-switch-laboratorios.json?t=${Date.now()}`, { cache: "no-store" });
+    if (resp.ok) {
+      const data = await resp.json();
+      return { data, sha: null, mode: "static" };
+    }
+  } catch { /* file:// or offline */ }
+
+  return null;
+}
+
+async function loadRemoteState({ silent = false } = {}) {
+  if (isSavingRemote || saveRemoteTimer) return;
+  const activeModal = document.querySelector(".modal-backdrop.open");
+  const isDragging = typeof dragState !== "undefined" && (dragState || dragMoveState);
+  const focusedMeta = ["metaRack", "metaSwitch", "metaIp", "metaOwner"].includes(document.activeElement?.id);
+  if (silent && (activeModal || isDragging || focusedMeta)) return;
+
+  const result = await fetchSharedJsonState();
+  if (!result) {
+    if (!silent) updateSyncStatusBadge("🔵 Modo local (localStorage)", "#7dd3fc");
+    return;
+  }
+
+  remoteSyncMode = result.mode;
+  if (result.sha) remoteFileSha = result.sha;
+
+  const normalized = normalizeStateData(result.data);
+  if (!normalized) return;
+
+  const incomingSnapshot = JSON.stringify(normalized);
+  if (incomingSnapshot !== lastSyncedSnapshot) {
+    state = normalized;
+    lastSyncedSnapshot = incomingSnapshot;
+    saveState(true);
+    syncMetaInputs();
+    renderAll();
+  }
+
+  if (remoteSyncMode === "github") {
+    updateSyncStatusBadge("🟢 Sincronizado en vivo con GitHub", "#4ade80");
+  } else {
+    updateSyncStatusBadge("🔵 JSON cargado (configura GITHUB_TOKEN para escritura en vivo)", "#7dd3fc");
+  }
+}
+
+function startLiveSyncPolling() {
+  setInterval(() => {
+    if (document.visibilityState === "visible") {
+      loadRemoteState({ silent: true });
+    }
+  }, 5000);
 }
 
 function syncMetaInputs() {
