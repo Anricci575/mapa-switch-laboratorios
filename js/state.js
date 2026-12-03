@@ -6,7 +6,8 @@ let state = loadState();
 let currentFilter = "all";
 let currentTableView = "switch"; // "switch" | "patch" | "patch2"
 
-let remoteSyncMode = "local"; // "github" | "static" | "local"
+let remoteSyncMode = "local"; // "live" | "github" | "static" | "local"
+let activeApiUrl = "/api/state";
 let remoteFileSha = null;
 let lastSyncedSnapshot = "";
 let saveRemoteTimer = null;
@@ -119,7 +120,7 @@ async function pushRemoteState(useKeepalive = false) {
   hasQueuedRemoteSave = false;
   const snapshotToSave = JSON.stringify(state);
   try {
-    const resp = await fetch("/api/state", {
+    const resp = await fetch(activeApiUrl, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ data: state, sha: remoteFileSha }),
@@ -131,10 +132,10 @@ async function pushRemoteState(useKeepalive = false) {
       lastSyncedSnapshot = snapshotToSave;
       updateSyncStatusBadge("🟢 Guardado en vivo (todos los dispositivos)", "#4ade80");
     } else {
-      updateSyncStatusBadge(`🟠 ${res.error || res.message || "Falta GITHUB_TOKEN en Vercel"}`, "#fb923c");
+      updateSyncStatusBadge(`🟠 ${res.error || res.message || "Falta configurar Storage en Vercel"}`, "#fb923c");
     }
   } catch (e) {
-    console.warn("No se pudo sincronizar con /api/state:", e);
+    console.warn("No se pudo sincronizar con la API:", e);
     updateSyncStatusBadge("🟠 Error de red al guardar en vivo (respaldado local)", "#fb923c");
   } finally {
     isSavingRemote = false;
@@ -145,21 +146,42 @@ async function pushRemoteState(useKeepalive = false) {
   }
 }
 
-async function fetchSharedJsonState() {
-  try {
-    const resp = await fetch(`/api/state?t=${Date.now()}`, { cache: "no-store" });
-    if (resp.ok) {
-      const payload = await resp.json();
-      if (payload && payload.data) {
-        return {
-          data: payload.data,
-          sha: payload.sha || null,
-          mode: payload.mode || "static",
-          warning: payload.warning || ""
-        };
-      }
+function getCandidateApiUrls() {
+  const isVercelHost = typeof location !== "undefined" && location.hostname.endsWith(".vercel.app");
+  const urls = [];
+  if (isVercelHost) {
+    urls.push("/api/state");
+  } else {
+    if (typeof VERCEL_STATE_API_URL === "string" && VERCEL_STATE_API_URL) {
+      urls.push(VERCEL_STATE_API_URL);
     }
-  } catch { /* fallback to static file */ }
+    urls.push("/api/state");
+  }
+  return urls;
+}
+
+async function fetchSharedJsonState() {
+  const candidates = getCandidateApiUrls();
+  for (const baseUrl of candidates) {
+    try {
+      const sep = baseUrl.includes("?") ? "&" : "?";
+      const resp = await fetch(`${baseUrl}${sep}t=${Date.now()}`, { cache: "no-store" });
+      if (resp.ok) {
+        const contentType = resp.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) continue;
+        const payload = await resp.json();
+        if (payload && payload.data) {
+          activeApiUrl = baseUrl;
+          return {
+            data: payload.data,
+            sha: payload.sha || null,
+            mode: payload.mode || "static",
+            warning: payload.warning || ""
+          };
+        }
+      }
+    } catch { /* try next candidate */ }
+  }
 
   try {
     const resp = await fetch(`./js/mapa-visual-switch-laboratorios.json?t=${Date.now()}`, { cache: "no-store" });
@@ -205,9 +227,9 @@ async function loadRemoteState({ silent = false } = {}) {
     return;
   }
 
-  // En modo estático (sin Storage/token en Vercel), NO sobrescribir cambios locales ya hechos
+  // En modo estático (ej. red local sin acceso a Vercel), actualizar automáticamente si el JSON local fue actualizado por el script
   const prevSeed = localStorage.getItem(STATIC_SEED_HASH_KEY) || "";
-  if (!hasLocalEdits || (incomingSnapshot !== prevSeed && !silent)) {
+  if (!hasLocalEdits || incomingSnapshot !== prevSeed) {
     state = normalized;
     lastSyncedSnapshot = incomingSnapshot;
     try { localStorage.setItem(STATIC_SEED_HASH_KEY, incomingSnapshot); } catch {}
@@ -217,8 +239,8 @@ async function loadRemoteState({ silent = false } = {}) {
   }
   const warnMsg = result.warning
     ? `🟠 Error de sincronización: ${result.warning}`
-    : "🟡 Solo local: conecta Upstash Redis en Vercel → Storage para sincronizar todos los dispositivos";
-  updateSyncStatusBadge(warnMsg, "#fde047");
+    : "🔵 Sincronizado vía JSON local (script)";
+  updateSyncStatusBadge(warnMsg, "#7dd3fc");
 }
 
 function startLiveSyncPolling() {

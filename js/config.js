@@ -2,6 +2,7 @@
 
 const STORAGE_KEY = "sw_rack14_lab_diagram_v9";
 const LEGACY_STORAGE_KEYS = ["sw_rack14_lab_diagram_v8", "sw_rack14_lab_diagram_v7"];
+const VERCEL_STATE_API_URL = "https://mapa-switch-laboratorios.vercel.app/api/state";
 
 const CABLE_PALETTE = Object.freeze([
   "#38bdf8", // Celeste
